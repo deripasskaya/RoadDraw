@@ -1610,16 +1610,6 @@
 
         if (spin) ctx.rotate(spin);
         ctx.drawImage(ws.canvas, -R, -R, R * 2, R * 2);
-
-        /* Вращающийся блик на резине */
-        var glint = ctx.createRadialGradient(R * 0.35, 0, 0, R * 0.35, 0, R * 0.55);
-        glint.addColorStop(0, "rgba(255, 255, 255, 0.5)");
-        glint.addColorStop(1, "rgba(255, 255, 255, 0)");
-        ctx.fillStyle = glint;
-        ctx.beginPath();
-        ctx.ellipse(R * 0.35, 0, R * 0.5, R * 0.16, 0.6, 0, Math.PI * 2);
-        ctx.fill();
-
         ctx.restore();
 
         /* Постоянный мягкий блеск сверху-слева колеса */
