@@ -1,0 +1,559 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Лаборатория колёс</title>
+<style>
+  :root { color-scheme: light; }
+  body { margin: 0; font: 15px/1.5 system-ui, -apple-system, "Segoe UI", sans-serif; background: #eef1f6; color: #1c2430; }
+  header { padding: 14px 18px; background: #fff; box-shadow: 0 1px 6px rgba(20,30,50,.08); }
+  h1 { margin: 0; font-size: 19px; }
+  .sub { color: #64748b; font-size: 13px; }
+  .wrap { display: flex; flex-wrap: wrap; gap: 16px; padding: 16px; align-items: flex-start; }
+  .panel { background: #fff; border-radius: 14px; padding: 14px; box-shadow: 0 1px 8px rgba(20,30,50,.08); }
+  .stage { flex: 1 1 720px; min-width: 320px; }
+  .side { flex: 0 1 340px; min-width: 280px; }
+  canvas { display: block; width: 100%; height: auto; border-radius: 10px; background: #3a3f47; touch-action: none; cursor: crosshair; }
+  .row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-bottom: 10px; }
+  button, select { font: inherit; padding: 7px 12px; border-radius: 9px; border: 1px solid #cdd5e1; background: #f7f9fc; cursor: pointer; }
+  button:hover { background: #e9eef7; }
+  button.primary { background: #2563eb; border-color: #2563eb; color: #fff; }
+  button.on { background: #dbeafe; border-color: #2563eb; }
+  select { max-width: 100%; }
+  label { font-size: 13px; color: #475569; }
+  .status { font-size: 13px; color: #475569; min-height: 20px; }
+  textarea { width: 100%; height: 220px; font: 12px/1.45 ui-monospace, monospace; border: 1px solid #cdd5e1; border-radius: 9px; padding: 8px; box-sizing: border-box; }
+  ul.hints { margin: 8px 0 0; padding-left: 18px; font-size: 13px; color: #475569; }
+  .badge { display: inline-block; padding: 2px 8px; border-radius: 20px; background: #e2e8f0; font-size: 12px; }
+</style>
+</head>
+<body>
+<header>
+  <h1>Лаборатория колёс</h1>
+  <div class="sub">Положение, размер и добавление колёс, блики, обучение на вашей разметке.</div>
+</header>
+
+<div class="wrap">
+  <div class="panel stage">
+    <div class="row">
+      <select id="carSelect" style="flex:1 1 260px"></select>
+      <button id="prevBtn" title="Предыдущая">←</button>
+      <button id="nextBtn" title="Следующая">→</button>
+    </div>
+    <div class="row">
+      <button id="detectBtn" class="primary">Распознать колёса</button>
+      <button id="learnBtn" title="Обучить детектор на вашей разметке">Обучить на разметке</button>
+      <button id="addBtn">＋ Добавить</button>
+      <button id="delBtn">Удалить выбранное</button>
+      <button id="clearBtn">Очистить</button>
+    </div>
+    <div class="row">
+      <span class="badge">Радиус</span><button id="rMinus">−</button><button id="rPlus">＋</button>
+    </div>
+    <div class="row">
+      <span class="badge" id="selInfo">ничего не выбрано</span>
+    </div>
+    <div class="row">
+      <button id="playBtn" class="primary">▶ Крутить</button>
+      <button id="dirBtn">Направление: вправо</button>
+      <label>Скорость <input id="speed" type="range" min="20" max="400" value="140" style="vertical-align:middle"></label>
+      <span class="badge" id="speedVal">140 px/с</span>
+      <label><input id="marks" type="checkbox" checked> разметка</label>
+      <label><input id="glints" type="checkbox" checked> блики</label>
+    </div>
+    <canvas id="view" width="760" height="520"></canvas>
+    <div class="status" id="status"></div>
+    <ul class="hints">
+      <li>Тяните круг, чтобы подвинуть центр; колёсико мыши или кнопки −/＋ меняют радиус.</li>
+      
+      <li>Сам объект рисуется на 5% крупнее рамки, чтобы перекрыть неточно обведённый контур.</li>
+      <li>Двойной клик по эллипсу — удалить. «＋ Добавить», затем клик по месту нового колеса.</li>
+    </ul>
+  </div>
+
+  <div class="panel side">
+    <div class="row"><strong>Данные для cars.json</strong></div>
+    <div class="row"><button id="saveBtn" class="primary">Сохранить в игру</button><a href="/wheel-demo/" target="_blank" style="font-size:13px">Открыть игру ↗</a></div>
+    <div class="row"><button id="exportBtn">Собрать JSON</button><button id="copyBtn">Копировать</button></div>
+    <textarea id="jsonOut" placeholder="Здесь появятся параметры колёс всех машин"></textarea>
+    <div class="status" style="margin-top:8px">
+      Формат: <code>{ "x": 0.2, "y": 0.8, "r": 0.11 }</code><br>
+      x, y — центр в долях ширины/высоты спрайта, r — радиус в долях высоты.
+    </div>
+  </div>
+</div>
+
+<script src="wheel-detect.js?v=11"></script>
+<script src="learn.js"></script>
+<script>
+(function () {
+  "use strict";
+
+  var view = document.getElementById("view");
+  var ctx = view.getContext("2d");
+  var dpr = Math.min(2, window.devicePixelRatio || 1);
+
+  var els = {};
+  ["carSelect","prevBtn","nextBtn","detectBtn","addBtn","delBtn","clearBtn",
+   "rMinus","rPlus",
+   "selInfo","playBtn","dirBtn","speed","speedVal","marks","glints","status",
+   "exportBtn","copyBtn","jsonOut","saveBtn","learnBtn"].forEach(function (id) { els[id] = document.getElementById(id); });
+
+  var cars = [];
+  var current = 0;
+  var img = null;
+  var wheels = [];
+  var selected = -1;
+  var addMode = false;
+  var playing = false;
+  var dir = 1;
+  var speed = 140;
+  var lastTs = 0;
+  var body = null;
+  var sprites = [];
+  var viewW = 760;
+  var viewH = 520;
+  var store = {};
+
+  function status(t) { els.status.textContent = t; }
+  function norm(w) {
+    /* Круглое колесо: положение, единый радиус и добавление — без овалов. */
+    var r = w.r !== undefined ? w.r : (w.rx + w.ry) / 2;
+    return { x: w.x, y: w.y, r: r, score: w.score };
+  }
+  function cloneWheel(w) { return norm(w); }
+  function saveWheels() { store[cars[current].file] = wheels.map(cloneWheel); }
+
+  function loadCars() {
+    return fetch("cars.json?t=" + Date.now(), { cache: "no-store" })
+      .then(function (r) { return r.json(); })
+      .then(function (list) {
+        cars = list;
+        /* Подхватываем ранее сохранённые колёса, чтобы правки не терялись */
+        list.forEach(function (c) {
+          if (c.wheels && c.wheels.length) store[c.file] = c.wheels.map(cloneWheel);
+        });
+        els.carSelect.innerHTML = "";
+        cars.forEach(function (c, i) {
+          var o = document.createElement("option");
+          o.value = i;
+          o.textContent = (i + 1) + ". " + c.file.split("/").pop();
+          els.carSelect.appendChild(o);
+        });
+        selectCar(0);
+      });
+  }
+
+  function selectCar(i) {
+    if (!cars.length) return;
+    current = (i + cars.length) % cars.length;
+    els.carSelect.value = current;
+    playing = false;
+    els.playBtn.textContent = "▶ Крутить";
+
+    var file = cars[current].file;
+    img = new Image();
+    img.onload = function () {
+      viewW = 760;
+      viewH = Math.round(viewW * img.naturalHeight / img.naturalWidth);
+      view.width = Math.round(viewW * dpr);
+      view.height = Math.round(viewH * dpr);
+      view.style.height = viewH + "px";
+      wheels = store[file] ? store[file].map(cloneWheel) : [];
+      selected = -1;
+      rebuild();
+      if (!store[file]) runDetect();
+      else { status("Загружены сохранённые колёса: " + wheels.length); render(); }
+    };
+    img.onerror = function () {
+      if (!img.dataset.fallback) {
+        img.dataset.fallback = "1";
+        img.src = "../" + file;
+      } else {
+        status("Не удалось загрузить " + file);
+      }
+    };
+    img.src = file;
+  }
+
+  function runDetect() {
+    if (!img) return;
+    status("Распознаю…");
+    setTimeout(function () {
+      var t0 = performance.now();
+      var found = RoadWheels.detect(img);
+      wheels = found.map(cloneWheel);
+      selected = -1;
+      saveWheels();
+      rebuild();
+      var ms = Math.round(performance.now() - t0);
+      status("Найдено колёс: " + wheels.length + " (" + ms + " мс). Проверьте и поправьте вручную.");
+      render();
+    }, 20);
+  }
+
+  /* Кузов без колёс + содержимое каждого колеса отдельно.
+     Форма (эллипс) неподвижна, содержимое вращается внутри неё. */
+  function rebuild() {
+    if (!img) return;
+
+    var W = view.width;
+    var H = view.height;
+
+    body = document.createElement("canvas");
+    body.width = W;
+    body.height = H;
+    var b = body.getContext("2d");
+    b.drawImage(img, 0, 0, W, H);
+    b.globalCompositeOperation = "destination-out";
+
+    sprites = wheels.map(function (w) {
+      var cx = w.x * W;
+      var cy = w.y * H;
+      var rx = w.r * H;
+      var ry = w.r * H;
+      var R = Math.max(rx, ry);
+      var tilt = 0;
+
+      b.save();
+      b.translate(cx, cy);
+      b.rotate(tilt);
+      b.beginPath();
+      b.ellipse(0, 0, rx * 0.96, ry * 0.96, 0, 0, Math.PI * 2);
+      b.fill();
+      b.restore();
+
+      var wc = document.createElement("canvas");
+      var size = Math.max(2, Math.ceil(R * 2));
+      wc.width = size;
+      wc.height = size;
+      wc.getContext("2d").drawImage(img, R - cx, R - cy, W, H);
+
+      return { canvas: wc, cx: cx, cy: cy, rx: rx, ry: ry, R: R, tilt: tilt };
+    });
+
+    b.globalCompositeOperation = "source-over";
+  }
+
+  function drawBackground() {
+    ctx.fillStyle = "#3a3f47";
+    ctx.fillRect(0, 0, view.width, view.height);
+
+    var s = 24 * dpr;
+    ctx.fillStyle = "rgba(255,255,255,0.04)";
+    for (var y = 0; y < view.height; y += s) {
+      for (var x = (y / s) % 2 ? 0 : s; x < view.width; x += s * 2) {
+        ctx.fillRect(x, y, s, s);
+      }
+    }
+  }
+
+  function drawWheel(s, spin) {
+    ctx.save();
+    ctx.translate(s.cx, s.cy);
+    /* Объект чуть крупнее разметки (+5%), чтобы закрыть неточный контур */
+    ctx.scale(1.05, 1.05);
+    ctx.rotate(s.tilt);
+
+    ctx.beginPath();
+    ctx.ellipse(0, 0, s.rx, s.ry, 0, 0, Math.PI * 2);
+    ctx.clip();
+
+    if (spin) ctx.rotate(spin);
+    ctx.drawImage(s.canvas, -s.R, -s.R);
+    ctx.restore();
+
+    if (els.glints.checked) {
+      /* Неподвижный мягкий блеск сверху-слева эллипса */
+      ctx.save();
+      ctx.translate(s.cx, s.cy);
+      ctx.scale(1.05, 1.05);
+      ctx.rotate(s.tilt);
+
+      var rim = ctx.createRadialGradient(
+        -s.rx * 0.35, -s.ry * 0.45, 0,
+        -s.rx * 0.35, -s.ry * 0.45, Math.max(s.rx, s.ry)
+      );
+      rim.addColorStop(0, "rgba(255,255,255,0.22)");
+      rim.addColorStop(1, "rgba(255,255,255,0)");
+      ctx.fillStyle = rim;
+      ctx.beginPath();
+      ctx.ellipse(0, 0, s.rx, s.ry, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+    }
+  }
+
+  function render() {
+    if (!img || !body) return;
+
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    drawBackground();
+    ctx.drawImage(body, 0, 0);
+
+    sprites.forEach(function (s, i) {
+      drawWheel(s, playing ? (wheels[i].spin || 0) * dir : 0);
+    });
+
+    if (els.marks.checked) drawMarks();
+  }
+
+  function drawMarks() {
+    wheels.forEach(function (w, i) {
+      var cx = w.x * view.width;
+      var cy = w.y * view.height;
+      var R = w.r * view.height;
+
+      ctx.save();
+      ctx.translate(cx, cy);
+      ctx.lineWidth = (i === selected ? 3 : 2) * dpr;
+      ctx.strokeStyle = i === selected ? "#ffb020" : "#39d6ff";
+      ctx.beginPath();
+      ctx.arc(0, 0, R, 0, Math.PI * 2);
+      ctx.stroke();
+
+      ctx.beginPath();
+      ctx.moveTo(-6 * dpr, 0);
+      ctx.lineTo(6 * dpr, 0);
+      ctx.moveTo(0, -6 * dpr);
+      ctx.lineTo(0, 6 * dpr);
+      ctx.stroke();
+      ctx.restore();
+    });
+  }
+
+  function frame(ts) {
+    var dt = lastTs ? Math.min(0.05, (ts - lastTs) / 1000) : 0;
+    lastTs = ts;
+
+    if (playing) {
+      wheels.forEach(function (w) {
+        /* ω = v / r, r — вертикальный радиус (опора на дорогу) */
+        var R = Math.max(1, w.r * viewH);
+        w.spin = (w.spin || 0) + (speed * dt) / R;
+      });
+      render();
+    }
+    requestAnimationFrame(frame);
+  }
+
+  /* ---------- Ручная правка ---------- */
+
+  function pos(e) {
+    var r = view.getBoundingClientRect();
+    return {
+      x: (e.clientX - r.left) * (viewW / r.width),
+      y: (e.clientY - r.top) * (viewH / r.height)
+    };
+  }
+
+  function hit(p) {
+    for (var i = wheels.length - 1; i >= 0; i--) {
+      var w = wheels[i];
+      var R = w.r * viewH + 8;
+      var d = Math.hypot(p.x - w.x * viewW, p.y - w.y * viewH);
+      if (d <= R) return i;
+    }
+    return -1;
+  }
+
+  var drag = -1;
+
+  view.addEventListener("pointerdown", function (e) {
+    if (!img) return;
+    var p = pos(e);
+    var i = hit(p);
+
+    if (addMode) {
+      wheels.push({ x: p.x / viewW, y: p.y / viewH, r: 0.12 });
+      selected = wheels.length - 1;
+      addMode = false;
+      els.addBtn.classList.remove("on");
+      afterEdit();
+      return;
+    }
+
+    selected = i;
+    drag = i;
+    if (i >= 0) view.setPointerCapture(e.pointerId);
+    updateSelInfo();
+    render();
+  });
+
+  view.addEventListener("pointermove", function (e) {
+    if (drag < 0) return;
+    var p = pos(e);
+    var w = wheels[drag];
+    w.x = Math.max(0, Math.min(1, p.x / viewW));
+    w.y = Math.max(0, Math.min(1, p.y / viewH));
+    rebuild();
+    saveWheels();
+    render();
+  });
+
+  view.addEventListener("pointerup", function () { drag = -1; });
+
+  view.addEventListener("dblclick", function (e) {
+    var i = hit(pos(e));
+    if (i >= 0) {
+      wheels.splice(i, 1);
+      selected = -1;
+      afterEdit();
+    }
+  });
+
+  view.addEventListener("wheel", function (e) {
+    if (selected < 0) return;
+    e.preventDefault();
+    var k = e.deltaY < 0 ? 1.06 : 1 / 1.06;
+    resizeSelected(k);
+  }, { passive: false });
+
+  function resizeSelected(k) {
+    if (selected < 0) return;
+    var w = wheels[selected];
+    w.r = Math.max(0.02, Math.min(0.34, w.r * k));
+    afterEdit();
+  }
+
+  function afterEdit() {
+    saveWheels();
+    rebuild();
+    updateSelInfo();
+    render();
+  }
+
+  function updateSelInfo() {
+    if (selected < 0) {
+      els.selInfo.textContent = "ничего не выбрано";
+      return;
+    }
+    var w = wheels[selected];
+    els.selInfo.textContent = "колесо " + (selected + 1) + ", r = " + w.r.toFixed(3);
+  }
+
+  /* ---------- Кнопки ---------- */
+
+  els.carSelect.addEventListener("change", function () { selectCar(+els.carSelect.value); });
+  els.prevBtn.addEventListener("click", function () { selectCar(current - 1); });
+  els.nextBtn.addEventListener("click", function () { selectCar(current + 1); });
+  els.detectBtn.addEventListener("click", runDetect);
+
+  els.addBtn.addEventListener("click", function () {
+    addMode = !addMode;
+    els.addBtn.classList.toggle("on", addMode);
+  });
+
+  els.delBtn.addEventListener("click", function () {
+    if (selected >= 0) {
+      wheels.splice(selected, 1);
+      selected = -1;
+      afterEdit();
+    }
+  });
+
+  els.clearBtn.addEventListener("click", function () {
+    wheels = [];
+    selected = -1;
+    afterEdit();
+  });
+
+  els.rMinus.addEventListener("click", function () { resizeSelected(1 / 1.08); });
+  els.rPlus.addEventListener("click", function () { resizeSelected(1.08); });
+
+  els.playBtn.addEventListener("click", function () {
+    playing = !playing;
+    els.playBtn.textContent = playing ? "⏸ Стоп" : "▶ Крутить";
+    render();
+  });
+
+  els.dirBtn.addEventListener("click", function () {
+    dir = -dir;
+    els.dirBtn.textContent = "Направление: " + (dir === 1 ? "вправо" : "влево");
+  });
+
+  els.speed.addEventListener("input", function () {
+    speed = +els.speed.value;
+    els.speedVal.textContent = speed + " px/с";
+  });
+
+  els.marks.addEventListener("change", render);
+  els.glints.addEventListener("change", render);
+
+  function buildJson() {
+    saveWheels();
+    return cars.map(function (c) {
+      var ws = (store[c.file] || []).map(function (w) {
+        return { x: +w.x.toFixed(4), y: +w.y.toFixed(4), r: +w.r.toFixed(4) };
+      });
+      var item = { file: c.file, name: c.name, facing: c.facing };
+      if (ws.length) item.wheels = ws;
+      return item;
+    });
+  }
+
+  els.exportBtn.addEventListener("click", function () {
+    els.jsonOut.value = JSON.stringify(buildJson(), null, 2);
+  });
+
+  els.saveBtn.addEventListener("click", function () {
+    var data = buildJson();
+    var withWheels = data.filter(function (c) { return c.wheels && c.wheels.length; }).length;
+
+    /* Защита от случайной потери разметки: пустой экспорт спрашиваем отдельно */
+    if (!withWheels && !window.confirm("В списке нет ни одного колеса. Всё равно сохранить пустой вариант?")) {
+      return;
+    }
+
+    els.jsonOut.value = JSON.stringify(data, null, 2);
+    status("Сохраняю…");
+
+    fetch("/__save-cars", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(data)
+    })
+      .then(function (r) { return r.json(); })
+      .then(function (res) {
+        if (res.ok) {
+          status("Сохранено! Откройте или обновите игру — колёса уже с вашими правками.");
+        } else {
+          status("Не удалось сохранить: " + (res.error || "ошибка сервера"));
+        }
+      })
+      .catch(function (e) {
+        /* На GitHub Pages сервера записи нет — просто отдаём файл */
+        var blob = new Blob([JSON.stringify(data, null, 2)], { type: "application/json" });
+        var a = document.createElement("a");
+        a.href = URL.createObjectURL(blob);
+        a.download = "cars.json";
+        document.body.appendChild(a);
+        a.click();
+        a.remove();
+        status("Сервер записи недоступен — скачал cars.json. Замените им файл в репозитории.");
+      });
+  });
+
+  els.copyBtn.addEventListener("click", function () {
+    els.jsonOut.select();
+    if (navigator.clipboard) navigator.clipboard.writeText(els.jsonOut.value);
+    status("JSON скопирован в буфер (или выделен для ручного копирования).");
+  });
+
+  RoadWheels.init().then(loadCars).then(function () { requestAnimationFrame(frame); });
+
+  els.learnBtn.addEventListener("click", function () {
+    els.learnBtn.disabled = true;
+    status("Обучаю на вашей разметке…");
+    RoadWheelLearn.run(status)
+      .then(function () { els.learnBtn.disabled = false; })
+      .catch(function (e) {
+        els.learnBtn.disabled = false;
+        status("Не удалось обучить: " + e.message);
+      });
+  });
+})();
+</script>
+</body>
+</html>

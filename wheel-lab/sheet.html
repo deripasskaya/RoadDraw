@@ -1,0 +1,73 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<title>Контрольный лист колёс</title>
+<style>
+  body { margin: 0; background: #3a3f47; }
+  canvas { display: block; max-width: 100%; height: auto; }
+</style>
+</head>
+<body>
+<canvas id="sheet"></canvas>
+<script src="wheel-detect.js?v=11"></script>
+<script>
+(async function () {
+  await RoadWheels.init();
+  var cars = await (await fetch("cars.json?t=" + Date.now(), { cache: "no-store" })).json();
+  var cols = 4, cw = 330, ch = 250;
+  var sheet = document.getElementById("sheet");
+  var g = sheet.getContext("2d");
+
+  sheet.width = cols * cw;
+  sheet.height = Math.ceil(cars.length / cols) * ch;
+
+  for (var idx = 0; idx < cars.length; idx++) {
+    var c = cars[idx];
+    var img = await new Promise(function (res, rej) {
+      var i = new Image();
+      i.onload = function () { res(i); };
+      i.onerror = function () {
+        if (!i.dataset.fallback) {
+          i.dataset.fallback = "1";
+          i.src = "../" + c.file;
+        } else {
+          rej(new Error("no image"));
+        }
+      };
+      i.src = c.file;
+    });
+
+    var ws = RoadWheels.detect(img);
+    var ox = (idx % cols) * cw;
+    var oy = Math.floor(idx / cols) * ch;
+
+    g.fillStyle = "#3a3f47";
+    g.fillRect(ox, oy, cw, ch);
+
+    var sc = Math.min((cw - 16) / img.naturalWidth, (ch - 30) / img.naturalHeight);
+    var dw = img.naturalWidth * sc;
+    var dh = img.naturalHeight * sc;
+    var dx = ox + (cw - dw) / 2;
+    var dy = oy + 22;
+
+    g.drawImage(img, dx, dy, dw, dh);
+    g.strokeStyle = "#39d6ff";
+    g.lineWidth = 2;
+
+    ws.forEach(function (w) {
+      g.beginPath();
+      g.arc(dx + w.x * dw, dy + w.y * dh, w.r * dh, 0, Math.PI * 2);
+      g.stroke();
+    });
+
+    g.fillStyle = "#fff";
+    g.font = "12px system-ui";
+    g.fillText((idx + 1) + " · " + ws.length + " кол.", ox + 8, oy + 15);
+  }
+
+  document.title = "Контрольный лист — готово";
+})();
+</script>
+</body>
+</html>
