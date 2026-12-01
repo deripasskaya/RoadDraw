@@ -159,6 +159,51 @@
     }
 
     c.groundPad = Math.max(0, Math.min(0.24, (sh - 1 - groundRow) / sh));
+
+    c.bodySprite = null;
+    c.wheelSprites = null;
+
+    /* Если у машины размечены колёса, вырезаем их из кузова и готовим
+       отдельные спрайты — они будут вращаться вокруг своего центра. */
+    if (c.wheels && c.wheels.length) {
+      var bodyCanvas = document.createElement("canvas");
+      bodyCanvas.width = sw;
+      bodyCanvas.height = sh;
+
+      var bc = bodyCanvas.getContext("2d");
+      bc.drawImage(canvas, 0, 0);
+      bc.globalCompositeOperation = "destination-out";
+
+      c.wheelSprites = c.wheels.map(function (w) {
+        var cx = w.x * sw;
+        var cy = w.y * sh;
+        var rxN = w.rx !== undefined ? w.rx : w.r;
+        var ryN = w.ry !== undefined ? w.ry : w.r;
+        var rx = rxN * sh;
+        var ry = ryN * sh;
+        var R = Math.max(rx, ry);
+        var tilt = (w.tilt || 0) * Math.PI / 180;
+
+        /* Вырезаем колесо из кузова по его форме (эллипс + наклон) */
+        bc.save();
+        bc.translate(cx, cy);
+        bc.rotate(tilt);
+        bc.beginPath();
+        bc.ellipse(0, 0, rx * 0.96, ry * 0.96, 0, 0, Math.PI * 2);
+        bc.fill();
+        bc.restore();
+
+        var wc = document.createElement("canvas");
+        wc.width = Math.max(2, Math.ceil(R * 2));
+        wc.height = wc.width;
+        wc.getContext("2d").drawImage(canvas, R - cx, R - cy);
+
+        return { canvas: wc, x: w.x, y: w.y, rx: rxN, ry: ryN, tilt: tilt };
+      });
+
+      bc.globalCompositeOperation = "source-over";
+      c.bodySprite = bodyCanvas;
+    }
   }
 
   function resize() {
@@ -249,7 +294,8 @@
         img: cached.img,
         aspect: cached.aspect,
         name: item.name || "",
-        facing: item.facing === "left" ? "left" : "right"
+        facing: item.facing === "left" ? "left" : "right",
+        wheels: item.wheels || null
       });
     }
 
@@ -264,7 +310,8 @@
         img: img,
         aspect: aspect,
         name: item.name || "",
-        facing: item.facing === "left" ? "left" : "right"
+        facing: item.facing === "left" ? "left" : "right",
+        wheels: item.wheels || null
       };
     });
   }
@@ -361,7 +408,8 @@
       bounce: 0,
       bubble: 0,
       box: null,
-      flip: item.facing !== shouldFace
+      flip: item.facing !== shouldFace,
+      wheels: item.wheels || null
     };
 
     car.v = car.vmax * 0.55;
@@ -444,7 +492,12 @@
 
       c.v += (target - c.v) * Math.min(1, dt * 2.2);
       if (c.v < 0) c.v = 0;
-      c.x += c.dir * c.v * speedMul * dt;
+
+      var dx = c.dir * c.v * speedMul * dt;
+      c.x += dx;
+
+      /* Пройденный путь — из него получаем угол поворота колёс (ω = v/r) */
+      c.travel = (c.travel || 0) + Math.abs(dx);
 
       if (c.bounce > 0) c.bounce = Math.max(0, c.bounce - dt);
       if (c.bubble > 0) c.bubble = Math.max(0, c.bubble - dt);
@@ -1528,7 +1581,66 @@
     ctx.save();
     ctx.translate(centerX, baseline);
     if (c.flip) ctx.scale(-1, 1);
-    ctx.drawImage(c.sprite || c.img, -dw / 2, -dh, dw, dh);
+
+    if (c.bodySprite && c.wheelSprites) {
+      ctx.drawImage(c.bodySprite, -dw / 2, -dh, dw, dh);
+
+      for (var wi = 0; wi < c.wheelSprites.length; wi++) {
+        var ws = c.wheelSprites[wi];
+        var rx = ws.rx * dh;
+        var ry = ws.ry * dh;
+        var R = Math.max(rx, ry);
+
+        /* Вращение строго по полосе: на ближней (dir=1, едем вправо)
+           по часовой, на встречной (dir=-1) — против. Радиус берём
+           вертикальный — это опора колеса на дорогу. */
+        var spin = c.travel ? c.travel * c.dir * (c.flip ? -1 : 1) / Math.max(ry, 1) : 0;
+
+        /* Форма колеса (эллипс с наклоном) неподвижна,
+           а внутри неё вращается нарисованная резина. */
+        ctx.save();
+        ctx.translate(-dw / 2 + ws.x * dw, -dh + ws.y * dh);
+        /* Объект чуть крупнее разметки (+5%): закрывает неточный контур */
+        ctx.scale(1.05, 1.05);
+        ctx.rotate(ws.tilt);
+
+        ctx.beginPath();
+        ctx.ellipse(0, 0, rx, ry, 0, 0, Math.PI * 2);
+        ctx.clip();
+
+        if (spin) ctx.rotate(spin);
+        ctx.drawImage(ws.canvas, -R, -R, R * 2, R * 2);
+
+        /* Вращающийся блик на резине */
+        var glint = ctx.createRadialGradient(R * 0.35, 0, 0, R * 0.35, 0, R * 0.55);
+        glint.addColorStop(0, "rgba(255, 255, 255, 0.5)");
+        glint.addColorStop(1, "rgba(255, 255, 255, 0)");
+        ctx.fillStyle = glint;
+        ctx.beginPath();
+        ctx.ellipse(R * 0.35, 0, R * 0.5, R * 0.16, 0.6, 0, Math.PI * 2);
+        ctx.fill();
+
+        ctx.restore();
+
+        /* Постоянный мягкий блеск сверху-слева колеса */
+        ctx.save();
+        ctx.translate(-dw / 2 + ws.x * dw, -dh + ws.y * dh);
+        ctx.scale(1.05, 1.05);
+        ctx.rotate(ws.tilt);
+
+        var rim = ctx.createRadialGradient(-rx * 0.35, -ry * 0.45, 0, -rx * 0.35, -ry * 0.45, R);
+        rim.addColorStop(0, "rgba(255, 255, 255, 0.2)");
+        rim.addColorStop(1, "rgba(255, 255, 255, 0)");
+        ctx.fillStyle = rim;
+        ctx.beginPath();
+        ctx.ellipse(0, 0, rx, ry, 0, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.restore();
+      }
+    } else {
+      ctx.drawImage(c.sprite || c.img, -dw / 2, -dh, dw, dh);
+    }
+
     ctx.restore();
 
     if (c.bubble > 0) drawBubble(c, baseline);
