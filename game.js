@@ -955,10 +955,6 @@
     ctx.shadowOffsetX = 0;
     ctx.shadowOffsetY = 0;
 
-    ctx.strokeStyle = "#d9673a";
-    ctx.lineWidth = Math.max(1.5, 2.2 * s);
-    ctx.stroke();
-
     /* Надпись */
     var midWave = (edgeWave(0.5, 0) + edgeWave(0.5, 0.35)) / 2;
 
