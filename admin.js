@@ -36,6 +36,9 @@
     publishedList: document.getElementById("publishedList"),
     clearRoadBtn: document.getElementById("clearRoadBtn"),
     roadStatus: document.getElementById("roadStatus"),
+    planeTexts: document.getElementById("planeTexts"),
+    savePlaneTexts: document.getElementById("savePlaneTexts"),
+    planeStatus: document.getElementById("planeStatus"),
 
     cropModal: document.getElementById("cropModal"),
     cropStage: document.getElementById("cropStage"),
@@ -1539,6 +1542,62 @@
      Старт
      ============================================================ */
 
+
+  /* ============================================================
+     Надпись на флаге за самолётом (plane-texts.json)
+     ============================================================ */
+
+  var PLANE_TEXTS_DEFAULT = ["1 «Л» — молодцы!", "Школа 1415 «Останкино»"];
+
+  function loadPlaneTexts() {
+    var path = repoPath() + "/contents/plane-texts.json?ref=" + encodeURIComponent(state.cfg.branch);
+
+    return gh("GET", path, null, state.cfg.token).then(function (data) {
+      var bin = atob(String((data && data.content) || "").replace(/\s/g, ""));
+      var bytes = new Uint8Array(bin.length);
+      for (var i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+      var arr = JSON.parse(new TextDecoder().decode(bytes));
+      var list = Array.isArray(arr) && arr.length ? arr : PLANE_TEXTS_DEFAULT;
+      els.planeTexts.value = list.join("\n");
+    }).catch(function () {
+      els.planeTexts.value = PLANE_TEXTS_DEFAULT.join("\n");
+    });
+  }
+
+  function savePlaneTexts() {
+    if (!state.cfg.token || !state.cfg.owner || !state.cfg.repo) {
+      els.planeStatus.textContent = "Сначала подключите GitHub и сохраните токен.";
+      expandSettings();
+      return;
+    }
+
+    var lines = els.planeTexts.value.split("\n")
+      .map(function (s) { return s.trim(); })
+      .filter(function (s) { return s.length > 0; });
+
+    if (!lines.length) {
+      els.planeStatus.textContent = "Введите хотя бы одну надпись.";
+      return;
+    }
+
+    var content = JSON.stringify(lines, null, 2) + "\n";
+    els.planeStatus.textContent = "Сохраняю надпись…";
+    els.savePlaneTexts.disabled = true;
+
+    commitFiles([
+      { path: "plane-texts.json", base64: b64Utf8(content) },
+      { path: "kids/plane-texts.json", base64: b64Utf8(content) }
+    ], "Изменить надпись на флаге").then(function () {
+      els.planeStatus.textContent = "Сохранено! Скоро обновится на сайте.";
+    }).catch(function (e) {
+      els.planeStatus.textContent = e.message || "Не удалось сохранить надпись";
+    }).finally(function () {
+      els.savePlaneTexts.disabled = false;
+    });
+  }
+
+  els.savePlaneTexts.addEventListener("click", savePlaneTexts);
+
   (function init() {
     var cfg = state.cfg;
 
@@ -1566,5 +1625,6 @@
     else expandSettings();
 
     refreshPublished();
+    loadPlaneTexts();
   })();
 })();

@@ -110,6 +110,20 @@
       <p class="muted">Кнопка «Убрать все с дороги» очищает только cars.json. PNG-файлы остаются в репозитории.</p>
     </section>
 
+    <section id="planeCard" class="card">
+      <div class="card-head">
+        <div>
+          <h2>Надпись на флаге</h2>
+          <p class="muted">Текст баннера за самолётом. Каждая строка — отдельный вариант, они чередуются.</p>
+        </div>
+      </div>
+      <textarea id="planeTexts" rows="3" spellcheck="false" style="width:100%;font:inherit;padding:10px;border:1px solid #cdd5e1;border-radius:9px;box-sizing:border-box" placeholder="1 «Л» — молодцы!&#10;Школа 1415 «Останкино»"></textarea>
+      <div class="row" style="margin-top:10px">
+        <button id="savePlaneTexts" class="primary" type="button">Сохранить надпись</button>
+        <span id="planeStatus" class="status" role="status"></span>
+      </div>
+    </section>
+
     <section id="doneCard" class="card done" hidden>
       <div class="done-icon" aria-hidden="true">🎉</div>
       <h2>Готово!</h2>
@@ -149,6 +163,6 @@
   </div>
 
   <script src="image-processing.js?v=20261127-21"></script>
-  <script src="admin.js?v=20261127-11"></script>
+  <script src="admin.js?v=20261209-1"></script>
 </body>
 </html>

@@ -26,7 +26,22 @@
   var plane = null;
   var planeTimer = 9 + Math.random() * 9;
   var PLANE_TEXTS = ["1 «Л» — молодцы!", "Школа 1415 «Останкино»"];
+  var planeTexts = PLANE_TEXTS.slice();
   var lastPlaneText = "";
+
+  /* Текст флага можно менять в админке: он лежит в plane-texts.json */
+  function loadPlaneTexts() {
+    return fetch("plane-texts.json?t=" + Date.now(), { cache: "no-store" })
+      .then(function (r) { return r.ok ? r.json() : null; })
+      .then(function (list) {
+        if (Array.isArray(list)) {
+          var clean = list.map(function (s) { return String(s).trim(); })
+            .filter(function (s) { return s.length > 0; });
+          if (clean.length) planeTexts = clean;
+        }
+      })
+      .catch(function () { /* остаёмся на тексте по умолчанию */ });
+  }
   var G = {};
 
   var imageCache = {};
@@ -317,6 +332,7 @@
   }
 
   function refreshLibrary() {
+    loadPlaneTexts();
     loadLibrary().then(function (res) {
       updateHint();
 
@@ -843,10 +859,13 @@
 
     ctx.font = "800 " + fontSize + "px system-ui, -apple-system, sans-serif";
 
-    var text = PLANE_TEXTS[Math.random() < 0.5 ? 0 : 1];
-    if (text === lastPlaneText) {
-      text = PLANE_TEXTS[0] === text ? PLANE_TEXTS[1] : PLANE_TEXTS[0];
+    var text = planeTexts[(Math.random() * planeTexts.length) | 0];
+
+    if (planeTexts.length > 1 && text === lastPlaneText) {
+      var others = planeTexts.filter(function (t) { return t !== lastPlaneText; });
+      text = others[(Math.random() * others.length) | 0];
     }
+
     lastPlaneText = text;
 
     var tw = ctx.measureText(text).width;
@@ -955,14 +974,40 @@
     ctx.shadowOffsetX = 0;
     ctx.shadowOffsetY = 0;
 
-    /* Надпись */
-    var midWave = (edgeWave(0.5, 0) + edgeWave(0.5, 0.35)) / 2;
-
+    /* Надпись идёт по изгибу ткани: каждая буква стоит на волне
+       флага и повёрнута по касательной к ней. */
     ctx.fillStyle = "#8a2f1f";
     ctx.font = "800 " + p.fontSize + "px system-ui, -apple-system, sans-serif";
     ctx.textAlign = "center";
     ctx.textBaseline = "middle";
-    ctx.fillText(p.text, nearEdge - dir * bw * 0.5, by0 + bh / 2 + midWave * 0.5 + 1);
+
+    var text = p.text;
+    var totalW = ctx.measureText(text).width;
+    var centerX = nearEdge - dir * bw * 0.5;
+    var xCursor = centerX - totalW / 2;
+
+    function fabricY(u) {
+      return by0 + bh / 2 + (edgeWave(u, 0) + edgeWave(u, 0.35)) / 2 + sag * u + 1;
+    }
+
+    for (var ci = 0; ci < text.length; ci++) {
+      var ch = text[ci];
+      var cw = ctx.measureText(ch).width;
+      var xc = xCursor + cw / 2;
+      var u = (nearEdge - xc) / (dir * bw);
+
+      var yc = fabricY(u);
+      var dydu = (fabricY(u + 0.01) - yc) / 0.01;
+      var angle = Math.atan(dydu / (-dir * bw));
+
+      ctx.save();
+      ctx.translate(xc, yc);
+      ctx.rotate(angle);
+      ctx.fillText(ch, 0, 0);
+      ctx.restore();
+
+      xCursor += cw;
+    }
 
     /* Самолётик */
     ctx.translate(p.x, py);
